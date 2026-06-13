@@ -1,0 +1,91 @@
+# Pennywise / Spirit Halloween animatronic watcher config.
+#
+# Each target is searched independently. An alert fires the FIRST time a new
+# product (by SKU) matches a target. Edit / add targets freely.
+#
+# Match logic (see pennywise/config.py): a product matches when its name
+# contains EVERY term in `name_all`, AND (its name contains ANY term in
+# `name_any` OR its license field is exactly one of `license_any`).
+#
+# Keep short/ambiguous tokens (e.g. "it") in `license_any` only — as a name
+# substring "it" would false-match "Sitting Scarecrow Animatronic". Distinctive
+# phrases ("pennywise", "art the clown") go in `name_any`.
+#
+# `role` (default "watch"):
+#   watch   -> a real target; fires an alert when a new match appears.
+#   control -> a known-live product used only for self-testing (startup test
+#              and `check --target <key>`); never fires alerts in the loop.
+
+targets:
+  # The real watch: no Pennywise animatronic exists yet, so this should match
+  # 0 products until one is listed.
+  - key: pennywise
+    label: "Pennywise animatronic"
+    query: "pennywise animatronic"
+    enabled: true
+    role: watch
+    match:
+      name_all: ["animatronic"]
+      name_any: ["pennywise"]
+      license_any: ["pennywise", "it"]
+
+  # Control (search-results path): Art the Clown IS currently sold and the
+  # query returns multiple results, so Spirit renders a normal search grid.
+  # Note "art the clown" (not "art") to avoid matching "Smart...".
+  - key: art_the_clown
+    label: "Art the Clown animatronic"
+    query: "art the clown animatronic"
+    enabled: true
+    role: control
+    match:
+      name_all: ["animatronic"]
+      name_any: ["art the clown"]
+      license_any: ["terrifier"]
+
+  # Control (product-redirect path): "valak animatronic" is a high-confidence
+  # single match, so Spirit redirects straight to the product page. Exercises
+  # the PDP branch — used as the default startup self-test below.
+  - key: valak
+    label: "Valak animatronic (The Nun)"
+    query: "valak animatronic"
+    enabled: true
+    role: control
+    match:
+      name_all: ["animatronic"]
+      name_any: ["valak", "the nun"]
+      license_any: ["the nun", "the conjuring"]
+
+poll:
+  interval_minutes: 60
+  jitter_seconds: 120
+  # Optional: only run scheduled checks during these local hours. `check` from
+  # the CLI always runs. Comment out for 24/7 operation.
+  # active_window: { start: "08:00", end: "23:00" }
+
+heartbeat:
+  # A periodic "still alive" ping so silence means "working, nothing found"
+  # rather than "quietly broken." Set enabled: false to turn off.
+  enabled: true
+  every_hours: 24
+
+startup_test:
+  # On `run` startup, fetch a known-live control product and push a "self-test
+  # OK" confirmation that fetch + match + notify all work (or a ⚠️ warning if
+  # the control fails). Proves the pipeline on every (re)start.
+  enabled: true
+  target: valak
+
+# Push notifications via ntfy.sh — no account, no API key, send-only. Pick a
+# long, unguessable topic (anyone who knows it can read your alerts) and
+# subscribe to it in the ntfy app. Keep the topic in .env as NTFY_TOPIC (out of
+# git); the inline `topic` below is an optional fallback.
+ntfy:
+  server: https://ntfy.sh
+  topic_env: NTFY_TOPIC
+  # topic: spirit-pennywise-watch-CHANGE-ME
+
+# curl_cffi browser-impersonation target (clears Spirit's Akamai bot check).
+# Firefox works reliably; see curl_cffi docs for others (chrome124, safari17_0).
+impersonate: firefox135
+
+state_file: data/state.json
