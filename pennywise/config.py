@@ -43,6 +43,10 @@ class Target:
     query: str        # search term sent to spirithalloween.com
     match: MatchRule
     enabled: bool = True
+    # Optional fixed product-page URL. When set, we fetch it directly for
+    # authoritative live inventory and only fall back to `query` search if the
+    # direct fetch fails. Use once a target has a known SKU page.
+    url: str | None = None
     # "watch"  -> a real target; fires alerts when a new match appears.
     # "control" -> a known-live product used only for self-testing the
     #              pipeline (startup test / manual `check --target`); never
@@ -129,6 +133,7 @@ def load(path: str | Path = "config.yaml") -> Config:
                 query=t["query"],
                 enabled=t.get("enabled", True),
                 role=t.get("role", "watch"),
+                url=t.get("url") or None,
                 match=MatchRule(
                     name_all=_lower_list(m.get("name_all")),
                     name_any=_lower_list(m.get("name_any")),

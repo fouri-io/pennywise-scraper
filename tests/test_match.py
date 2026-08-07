@@ -146,3 +146,12 @@ def test_state_key_changes_on_stock_transition():
 def test_state_key_stable_when_stock_unchanged():
     seen = [state_key(_prod("SKU123", 0))]
     assert state_key(_prod("SKU123", 0)) in seen   # no duplicate coming-soon ping
+
+
+# --- Direct product-URL fetch path ------------------------------------------
+
+def test_parse_pdp_direct_url_no_redirect_flag():
+    # A direct GET of a /product/ URL (no utm_search_redirect) is still a PDP.
+    prod = parse_pdp(PDP_HTML, "https://www.spirithalloween.com/product/valak/276445.uts")
+    assert prod is not None
+    assert prod["sku"] == "01999999"

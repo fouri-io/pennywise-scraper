@@ -85,7 +85,19 @@ def check_once(
     with curl_requests.Session(impersonate=cfg.impersonate, timeout=30) as session:
         for t in targets:
             try:
-                products = watcher.fetch_products(session, t.query)
+                if t.url:
+                    # Direct PDP fetch (authoritative live inventory); fall back
+                    # to search only if the fixed URL fails (e.g. id changed).
+                    try:
+                        products = watcher.fetch_pdp_url(session, t.url)
+                    except Exception as e:  # noqa: BLE001
+                        if not t.query:
+                            raise
+                        log.warning("%s: direct URL failed (%s) — falling back to search",
+                                    t.key, e)
+                        products = watcher.fetch_products(session, t.query)
+                else:
+                    products = watcher.fetch_products(session, t.query)
             except Exception as e:  # noqa: BLE001 — one bad target shouldn't kill the run
                 log.warning("target %s (%s) failed: %s", t.key, t.query, e)
                 summary.append({"label": t.label, "ok": False, "products": 0, "matches": 0})

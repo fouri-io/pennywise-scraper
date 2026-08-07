@@ -17,11 +17,14 @@
 #              and `check --target <key>`); never fires alerts in the loop.
 
 targets:
-  # The real watch: no Pennywise animatronic exists yet, so this should match
-  # 0 products until one is listed.
+  # The real watch. Now that the Pennywise animatronic is listed, we fetch its
+  # product page directly for authoritative live inventory (the OOS->in-stock
+  # flip is what we're waiting for); `query` remains as an automatic fallback
+  # if the URL ever breaks. Remove `url` to go back to pure search.
   - key: pennywise
     label: "Pennywise animatronic"
     query: "pennywise animatronic"
+    url: "https://www.spirithalloween.com/product/6-ft-10-in-pennywise-animatronic-it-welcome-to-derry/297706.uts"
     enabled: true
     role: watch
     match:

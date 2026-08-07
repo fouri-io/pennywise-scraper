@@ -183,6 +183,30 @@ def fetch_products(session, query: str, *, retries: int = 1) -> list[dict]:
     raise last_err
 
 
+def fetch_pdp_url(session, url: str, *, retries: int = 1) -> list[dict]:
+    """Fetch a known product page directly and return it as a one-item product
+    list (same shape as a search result). Used when a target has a fixed `url`
+    — the authoritative, live-rendered inventory for a SKU we already know,
+    independent of how search happens to rank/redirect it. Raises on failure
+    (caller may fall back to search)."""
+    last_err: Exception | None = None
+    for attempt in range(retries + 1):
+        try:
+            resp = session.get(url, timeout=30)
+            resp.raise_for_status()
+            pdp = parse_pdp(resp.text, str(resp.url))
+            if pdp is not None:
+                return [pdp]
+            last_err = RuntimeError("product page not recognized (removed or layout change)")
+        except Exception as e:  # noqa: BLE001 — retry on anything
+            last_err = e
+        if attempt < retries:
+            log.warning("direct fetch %s attempt %d failed (%s) — retrying",
+                        url, attempt + 1, last_err)
+    assert last_err is not None
+    raise last_err
+
+
 def is_target(product: dict, rule: MatchRule) -> bool:
     name = (product.get("name") or "").lower()
     license_ = (product.get("license_display_name") or "").lower()
