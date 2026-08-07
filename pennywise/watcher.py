@@ -206,5 +206,22 @@ def sku_of(product: dict) -> str:
     return str(product.get("sku") or product.get("id") or product.get("name") or "?")
 
 
+def stock_state(product: dict) -> str:
+    """'in' / 'oos' / 'unknown'. A PDP with no parseable inventory is 'unknown'
+    (we couldn't tell), distinct from a confirmed out-of-stock."""
+    if product.get("_source") == "pdp" and not product.get("_stock_known"):
+        return "unknown"
+    return "in" if stock_qty(product) > 0 else "oos"
+
+
+def state_key(product: dict) -> str:
+    """Dedup key combining SKU *and* stock state, so a product that first
+    appears out-of-stock ("coming soon") and later flips to in-stock produces a
+    NEW key — i.e. we alert again on the OOS->in-stock transition, not just on
+    first appearance. Without this, the first (coming-soon) ping would mark the
+    SKU seen and silence the in-stock ping that actually matters."""
+    return f"{sku_of(product)}:{stock_state(product)}"
+
+
 def name_of(product: dict) -> str:
     return product.get("name") or "Unknown product"

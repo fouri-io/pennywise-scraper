@@ -56,12 +56,21 @@ class Target:
 
 @dataclass
 class PollCfg:
-    interval_minutes: int = 60
-    jitter_seconds: int = 120
+    interval_seconds: int = 120
+    jitter_seconds: int = 60
     # Optional local-time window; scheduled checks outside it are skipped.
     # `check` from the CLI always runs regardless.
     active_start: time | None = None
     active_end: time | None = None
+
+    @property
+    def interval_human(self) -> str:
+        m, s = divmod(self.interval_seconds, 60)
+        if s == 0:
+            return f"{m}m"
+        if m == 0:
+            return f"{s}s"
+        return f"{m}m{s}s"
 
 
 @dataclass
@@ -132,9 +141,17 @@ def load(path: str | Path = "config.yaml") -> Config:
 
     poll_raw = raw.get("poll", {})
     aw = poll_raw.get("active_window") or {}
+    # Interval accepts either `interval_seconds` (fine-grained) or the legacy
+    # `interval_minutes`; seconds wins if both are present.
+    if "interval_seconds" in poll_raw:
+        interval_seconds = int(poll_raw["interval_seconds"])
+    elif "interval_minutes" in poll_raw:
+        interval_seconds = int(poll_raw["interval_minutes"]) * 60
+    else:
+        interval_seconds = 120
     poll = PollCfg(
-        interval_minutes=int(poll_raw.get("interval_minutes", 60)),
-        jitter_seconds=int(poll_raw.get("jitter_seconds", 120)),
+        interval_seconds=max(1, interval_seconds),
+        jitter_seconds=int(poll_raw.get("jitter_seconds", 60)),
         active_start=_parse_hhmm(aw.get("start")),
         active_end=_parse_hhmm(aw.get("end")),
     )

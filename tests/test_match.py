@@ -3,7 +3,13 @@
 Terms are lower-cased here exactly as config.load() would lower-case them.
 """
 from pennywise.config import MatchRule
-from pennywise.watcher import is_product_redirect, is_target, parse_pdp
+from pennywise.watcher import (
+    is_product_redirect,
+    is_target,
+    parse_pdp,
+    state_key,
+    stock_state,
+)
 
 PENNYWISE = MatchRule(
     name_all=["animatronic"],
@@ -113,3 +119,30 @@ def test_redirect_with_unparseable_datastore_still_hits():
     assert prod["name"] == "6 Ft Pennywise Animatronic - It"
     assert prod["_stock_known"] is False
     assert is_target(prod, PENNYWISE)    # name carries both "pennywise" and "animatronic"
+
+
+# --- Stock-state dedup (OOS -> in-stock re-alerts) --------------------------
+
+def _prod(sku, qty):
+    return {"sku": sku, "name": "6 Ft Pennywise Animatronic", "online_stock_quantity": qty}
+
+
+def test_stock_state_values():
+    assert stock_state(_prod("s1", 0)) == "oos"
+    assert stock_state(_prod("s1", 5)) == "in"
+    assert stock_state({"_source": "pdp", "_stock_known": False, "sku": "s1"}) == "unknown"
+
+
+def test_state_key_changes_on_stock_transition():
+    # Same SKU, different stock -> different dedup key, so the in-stock ping fires
+    # even after the coming-soon ping marked the OOS state seen.
+    oos = state_key(_prod("SKU123", 0))
+    instock = state_key(_prod("SKU123", 7))
+    assert oos != instock
+    seen = [oos]                       # coming-soon already alerted
+    assert instock not in seen         # -> in-stock still fires
+
+
+def test_state_key_stable_when_stock_unchanged():
+    seen = [state_key(_prod("SKU123", 0))]
+    assert state_key(_prod("SKU123", 0)) in seen   # no duplicate coming-soon ping

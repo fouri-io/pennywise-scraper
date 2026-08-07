@@ -88,15 +88,27 @@ def send_match(server: str, topic: str, label: str, product: dict) -> bool:
     name = watcher.name_of(product)
     price = product.get("final_price") or product.get("price") or "?"
     url = _product_url(product)
+    state = watcher.stock_state(product)
+
+    # Title + tags make the in-stock alert unmistakable vs. the coming-soon one.
+    if state == "in":
+        title = f"{label}: IN STOCK NOW at Spirit!"
+        tags = "rotating_light,clown_face"
+    elif state == "oos":
+        title = f"{label}: listed (coming soon, not buyable yet)"
+        tags = "hourglass_flowing_sand,clown_face"
+    else:
+        title = f"{label} spotted at Spirit — check stock"
+        tags = "clown_face"
 
     body = f"{name}\n${price} — {_stock_text(product)}"
     return send_message(
         server,
         topic,
         body,
-        title=f"{label} spotted at Spirit Halloween!",
+        title=title,
         click=url or None,
-        tags="clown_face",
+        tags=tags,
         priority=5,   # max — this is the whole point of the watcher
     )
 
@@ -109,7 +121,7 @@ def send_startup(
     target_label: str,
     detail: str,
     watch_count: int,
-    interval_minutes: int,
+    interval_label: str,
 ) -> bool:
     """Push the startup self-test result: a confirmation that fetch+match+notify
     all work, or a warning if the control product failed."""
@@ -117,7 +129,7 @@ def send_startup(
         title = "Pennywise watcher started - self-test OK"
         body = (
             f"✅ Pipeline healthy. Control '{target_label}' matched:\n{detail}\n\n"
-            f"Now watching {watch_count} target(s) every {interval_minutes}m."
+            f"Now watching {watch_count} target(s) every {interval_label}."
         )
         return send_message(server, topic, body, title=title, tags="white_check_mark", priority=3)
 

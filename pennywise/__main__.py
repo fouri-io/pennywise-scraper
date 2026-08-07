@@ -1,8 +1,9 @@
 """CLI entry point.
 
 Subcommands:
-    run                       Long-running watcher (APScheduler, hourly). Wrap
-                              with `caffeinate -i` on a Mac so it never sleeps.
+    run                       Long-running watcher (APScheduler, interval from
+                              config). Wrap with `caffeinate -i` on a Mac so it
+                              never sleeps.
     check [--target K]        Run one full cycle now: fetch, match, notify,
           [--dry-run]         persist state. --dry-run prints what *would*
                               notify and touches nothing (state or ntfy).
@@ -91,8 +92,9 @@ def check_once(
                 continue
 
             matches = [pr for pr in products if watcher.is_target(pr, t.match)]
-            seen_skus = seen.setdefault(t.key, [])
-            new = [pr for pr in matches if watcher.sku_of(pr) not in seen_skus]
+            # Dedup on SKU+stock-state so an OOS->in-stock transition re-alerts.
+            seen_keys = seen.setdefault(t.key, [])
+            new = [pr for pr in matches if watcher.state_key(pr) not in seen_keys]
 
             log.info(
                 "%s: %d results, %d match, %d new",
@@ -118,7 +120,7 @@ def check_once(
                     log.info("    [dry-run] would notify: %s", watcher.name_of(pr))
                     continue
                 if notify.send_match(cfg.ntfy_server, cfg.ntfy_topic, t.label, pr):
-                    seen_skus.append(watcher.sku_of(pr))
+                    seen_keys.append(watcher.state_key(pr))
 
     if not dry_run:
         st["last_run_at"] = _now_iso()
@@ -145,14 +147,14 @@ def run_startup_test(cfg: Config) -> bool:
     """
     target = cfg.target_by_key(cfg.startup_test.target)
     watch_count = len(cfg.watch_targets())
-    interval = cfg.poll.interval_minutes
+    interval = cfg.poll.interval_human
 
     if target is None:
         detail = f"startup_test target {cfg.startup_test.target!r} not found in config"
         log.warning(detail)
         notify.send_startup(cfg.ntfy_server, cfg.ntfy_topic, ok=False,
                             target_label=cfg.startup_test.target, detail=detail,
-                            watch_count=watch_count, interval_minutes=interval)
+                            watch_count=watch_count, interval_label=interval)
         return False
 
     try:
@@ -164,7 +166,7 @@ def run_startup_test(cfg: Config) -> bool:
         log.warning("startup test failed — %s", detail)
         notify.send_startup(cfg.ntfy_server, cfg.ntfy_topic, ok=False,
                             target_label=target.label, detail=detail,
-                            watch_count=watch_count, interval_minutes=interval)
+                            watch_count=watch_count, interval_label=interval)
         return False
 
     if not matches:
@@ -172,7 +174,7 @@ def run_startup_test(cfg: Config) -> bool:
         log.warning("startup test failed — %s", detail)
         notify.send_startup(cfg.ntfy_server, cfg.ntfy_topic, ok=False,
                             target_label=target.label, detail=detail,
-                            watch_count=watch_count, interval_minutes=interval)
+                            watch_count=watch_count, interval_label=interval)
         return False
 
     m = matches[0]
@@ -181,7 +183,7 @@ def run_startup_test(cfg: Config) -> bool:
     log.info("startup test OK — %s matched %s", target.key, watcher.name_of(m))
     notify.send_startup(cfg.ntfy_server, cfg.ntfy_topic, ok=True,
                         target_label=target.label, detail=detail,
-                        watch_count=watch_count, interval_minutes=interval)
+                        watch_count=watch_count, interval_label=interval)
     return True
 
 
@@ -216,7 +218,7 @@ def _cmd_run(cfg: Config) -> int:
     scheduler.add_job(
         job,
         trigger=IntervalTrigger(
-            minutes=cfg.poll.interval_minutes,
+            seconds=cfg.poll.interval_seconds,
             jitter=cfg.poll.jitter_seconds,
         ),
         id="check",
@@ -229,9 +231,9 @@ def _cmd_run(cfg: Config) -> int:
     )
 
     log.info(
-        "pennywise watcher started — every %dm (±%ds jitter), %d target(s). Ctrl-C to stop.",
-        cfg.poll.interval_minutes, cfg.poll.jitter_seconds,
-        sum(1 for t in cfg.targets if t.enabled),
+        "pennywise watcher started — every %s (±%ds jitter), watching %d target(s). Ctrl-C to stop.",
+        cfg.poll.interval_human, cfg.poll.jitter_seconds,
+        len(cfg.watch_targets()),
     )
     try:
         scheduler.start()
